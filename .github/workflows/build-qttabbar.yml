@@ -1,0 +1,42 @@
+name: build-qttabbar
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d942e48cfc0cfaa86483e662955f55fb0e45db7f
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Miniatura no cartao
+        shell: python
+        run: |
+          from pathlib import Path
+          def edit(file, old, new):
+              p = Path("crates/rf-app/src") / file
+              s = p.read_text(encoding="utf-8")
+              assert s.count(old) == 1, f"trecho nao encontrado em {file}: {old}"
+              p.write_text(s.replace(old, new), encoding="utf-8")
+
+          edit("folder_view.rs", "pub(crate) fn item_tip_card(", """pub(crate) fn tip_has_picture(entry: &Entry, path: &Path) -> bool {
+              let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+              ["png", "jpg", "jpeg", "gif", "webp", "bmp"].contains(&ext.as_str())
+                  && entry.size < 20 * 1024 * 1024
+                  && !entry.is_cloud_placeholder()
+          }
+
+          pub(crate) fn item_tip_card(""")
+          edit("folder_view.rs", "v_flex().w_full().py(px(2.)).gap(px(8.)).child(title).child(", """let picture = tip_has_picture(entry, path).then(|| img(path.clone()).w_full().h(px(160.)).object_fit(ObjectFit::Contain));
+              v_flex().w_full().py(px(2.)).gap(px(8.)).child(title).children(picture).child(""")
+          edit("hover_tip.rs", "let size_logical = estimate_card_size(data.entry.shown(), &rows, data.git.is_some());", """let mut size_logical = estimate_card_size(data.entry.shown(), &rows, data.git.is_some());
+              if data.path.as_ref().is_some_and(|p| crate::folder_view::tip_has_picture(&data.entry, p)) {
+                  size_logical.1 += 168.0;
+              }""")
+      - run: cargo build --release --locked -p rf-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustyfiles-qttabbar
+          path: target/release/*.exe
+          if-no-files-found: error
